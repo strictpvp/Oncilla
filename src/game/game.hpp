@@ -155,9 +155,6 @@ public:
     int clickDelay() const;
     bool headLags() const;
 
-    // Runs the action while the game is paused outside of a GC. Returns false without running it if that is not safe
-    bool exclusive(const std::function<void()>& action) const;
-
     void clearClickDelay() const;
     void turn(int yawSteps, int pitchSteps);
     void syncHead() const;
@@ -216,6 +213,7 @@ private:
     Address blockAt(const BlockPosition& position) const;
     Address mainStack(int slot) const;
 
+    bool fresh(std::chrono::steady_clock::time_point lookup) const;
     void add(Address address, float amount) const;
 
     Address at(Address object, FieldId field) const;

@@ -58,21 +58,3 @@ public:
 private:
     lm_process_t handle{};
 };
-
-class ProcessFreeze {
-public:
-    explicit ProcessFreeze(const Process& process);
-    ~ProcessFreeze();
-    ProcessFreeze(const ProcessFreeze&) = delete;
-    ProcessFreeze& operator=(const ProcessFreeze&) = delete;
-
-    bool frozen() const {
-        return stopped;
-    }
-
-private:
-    int pid;
-    bool signalled = false;
-    [[maybe_unused]] int lock = -1;
-    bool stopped = false;
-};

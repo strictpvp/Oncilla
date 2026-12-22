@@ -11,6 +11,9 @@ struct HudElement {
     double x;
     double y;
     std::uint32_t color;
+    // Sorting by length needs the font, so the painter does it
+    bool byLength = false;
+    bool reversed = false;
 
     bool operator==(const HudElement&) const = default;
 };
@@ -35,7 +38,4 @@ public:
     Hud();
 
     HudFrame frame(const Content& content) const;
-
-private:
-    std::vector<std::string> arrange(std::vector<std::string> modules) const;
 };

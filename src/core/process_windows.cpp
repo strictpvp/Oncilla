@@ -22,21 +22,6 @@ Function native(const char* name) {
     return reinterpret_cast<Function>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), name)));
 }
 
-// Threads can still run for a moment after the suspend call. Reading their registers waits until they have stopped
-bool allThreadsStopped(HANDLE process) {
-    using NextThread = NTSTATUS(NTAPI*)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG, HANDLE*);
-    static const auto nextThread = native<NextThread>("NtGetNextThread");
-    if (!nextThread) return false;
-    Handle thread;
-    for (HANDLE next = nullptr; NT_SUCCESS(nextThread(process, thread.get(), THREAD_GET_CONTEXT, 0, 0, &next));) {
-        thread.reset(next);
-        CONTEXT context{};
-        context.ContextFlags = CONTEXT_CONTROL;
-        // Fails for threads that are just exiting, which do not touch Java objects any more
-        GetThreadContext(next, &context);
-    }
-    return true;
-}
 }
 
 bool Process::accessAllowed() {
@@ -121,21 +106,4 @@ std::string Process::directory() const {
     std::string text(WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr), 0);
     WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), text.data(), static_cast<int>(text.size()), nullptr, nullptr);
     return text;
-}
-
-ProcessFreeze::ProcessFreeze(const Process& process) : pid(process.pid()) {
-    using Suspend = NTSTATUS(NTAPI*)(HANDLE);
-    static const auto suspend = native<Suspend>("NtSuspendProcess");
-    Handle target(OpenProcess(PROCESS_SUSPEND_RESUME | PROCESS_QUERY_INFORMATION, FALSE, static_cast<DWORD>(pid)));
-    if (!target || !suspend) return;
-    signalled = NT_SUCCESS(suspend(target.get()));
-    stopped = signalled && allThreadsStopped(target.get());
-}
-
-ProcessFreeze::~ProcessFreeze() {
-    using Resume = NTSTATUS(NTAPI*)(HANDLE);
-    static const auto resume = native<Resume>("NtResumeProcess");
-    if (!signalled) return;
-    Handle target(OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, static_cast<DWORD>(pid)));
-    if (target) resume(target.get());
 }

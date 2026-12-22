@@ -638,17 +638,17 @@ bool Game::headLags() const {
     return value<float>(self, FieldId::HeadYaw, yaw) != yaw || value<float>(self, FieldId::PreviousHeadYaw, yaw) != yaw;
 }
 
-bool Game::exclusive(const std::function<void()>& action) const {
-    // A GC may move objects after a lookup, so actions resolve addresses again while the game is paused
-    ProcessFreeze freeze(process);
-    if (!freeze.frozen() || jvm.collecting()) return false;
-    action();
-    return true;
+// Pausing the game for a write costs frames, so it keeps running. A GC that starts after the lookup needs longer
+// than this limit to move an object and reuse its memory, so a fresh address is still good
+bool Game::fresh(std::chrono::steady_clock::time_point lookup) const {
+    return !jvm.collecting() && std::chrono::steady_clock::now() - lookup < std::chrono::milliseconds(1);
 }
 
 void Game::clearClickDelay() const {
+    auto lookup = std::chrono::steady_clock::now();
     int delay = 0;
-    if (Address address = at(minecraft(), FieldId::ClickDelay)) process.write(address, &delay, sizeof(delay));
+    Address address = at(minecraft(), FieldId::ClickDelay);
+    if (address && fresh(lookup)) process.write(address, &delay, sizeof(delay));
 }
 
 float Game::AngleGrid::move(float current, int steps, double step) {
@@ -662,8 +662,11 @@ float Game::AngleGrid::move(float current, int steps, double step) {
 }
 
 void Game::turn(int yawSteps, int pitchSteps) {
-    Address self = player();
     auto step = mouseStep();
+    auto lookup = std::chrono::steady_clock::now();
+    Address self = player();
+    if (!at(self, FieldId::Yaw) || !at(self, FieldId::Pitch) || !fresh(lookup)) return;
+    // Mouse input of the player between reading and writing would be lost, so keep these close together
     auto yaw = process.read<float>(at(self, FieldId::Yaw));
     auto pitch = process.read<float>(at(self, FieldId::Pitch));
     if (!step || !yaw || !pitch || !std::isfinite(*yaw) || !std::isfinite(*pitch)) return;
@@ -684,14 +687,16 @@ void Game::add(Address address, float amount) const {
 }
 
 void Game::syncHead() const {
+    auto lookup = std::chrono::steady_clock::now();
     Address self = player();
     auto yaw = process.read<float>(at(self, FieldId::Yaw));
-    if (!yaw || !at(self, FieldId::HeadYaw) || !at(self, FieldId::PreviousHeadYaw)) return;
+    if (!yaw || !at(self, FieldId::HeadYaw) || !at(self, FieldId::PreviousHeadYaw) || !fresh(lookup)) return;
     process.write(at(self, FieldId::HeadYaw), &*yaw, sizeof(float));
     process.write(at(self, FieldId::PreviousHeadYaw), &*yaw, sizeof(float));
 }
 
 void Game::selectSlot(int slot) const {
+    auto lookup = std::chrono::steady_clock::now();
     Address address = at(follow(player(), FieldId::PlayerInventory), FieldId::SelectedSlot);
-    if (address && slot >= 0 && slot < 9) process.write(address, &slot, sizeof(slot));
+    if (address && slot >= 0 && slot < 9 && fresh(lookup)) process.write(address, &slot, sizeof(slot));
 }

@@ -174,12 +174,8 @@ void Engine::tick() {
             module->reset(context);
         }
     }
-    if (!context.writes.empty()) {
-        game->exclusive([&] {
-            for (const auto& write : context.writes) {
-                write();
-            }
-        });
+    for (const auto& write : context.writes) {
+        write();
     }
     previousKeys = state.keys;
     OverlayFrame next{0, createHud(state), std::move(context.esp), false};

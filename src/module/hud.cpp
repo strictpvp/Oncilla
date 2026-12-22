@@ -32,18 +32,6 @@ Hud::Hud() : Module("HUD", "Shows live information on top of the game. Drag the 
     enabled = true;
 }
 
-std::vector<std::string> Hud::arrange(std::vector<std::string> modules) const {
-    std::sort(modules.begin(), modules.end());
-    if (choice<Sort>("sort") == Sort::Length) {
-        std::stable_sort(modules.begin(), modules.end(), [](const std::string& left, const std::string& right) {
-            return left.size() > right.size();
-        });
-    }
-    // The first entry stays closest to the screen edge
-    if (on("flip") && setting("modules-position").upper > 0.5) std::reverse(modules.begin(), modules.end());
-    return modules;
-}
-
 HudFrame Hud::frame(const Content& content) const {
     HudFrame frame;
     frame.scale = number("scale") / 100;
@@ -57,6 +45,12 @@ HudFrame Hud::frame(const Content& content) const {
     add("watermark", {on("version") ? "Oncilla v" ONCILLA_VERSION : "Oncilla"}, "text-color");
     add("fps", {content.fps}, "text-color");
     add("coordinates", {content.coordinates}, "text-color");
-    add("modules", arrange(content.modules), "modules-color");
+    std::vector<std::string> modules = content.modules;
+    std::ranges::sort(modules);
+    add("modules", std::move(modules), "modules-color");
+    if (!frame.elements.empty() && frame.elements.back().id == "modules-position") {
+        frame.elements.back().byLength = choice<Sort>("sort") == Sort::Length;
+        frame.elements.back().reversed = on("flip") && setting("modules-position").upper > 0.5;
+    }
     return frame;
 }

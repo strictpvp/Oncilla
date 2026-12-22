@@ -1,6 +1,6 @@
 #include "overlay/painter.hpp"
+#include "gui/theme.hpp"
 
-#include <QFontDatabase>
 #include <QPainterPath>
 #include <QStringList>
 
@@ -8,9 +8,7 @@
 #include <tuple>
 
 void paintEsp(QPainter& painter, const QRectF& game, const EspFrame& frame, int textSize) {
-    QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
-    font.setPixelSize(textSize);
-    font.setWeight(QFont::DemiBold);
+    QFont font = theme::font(textSize, QFont::DemiBold);
     painter.setFont(font);
     QFontMetricsF metrics(font);
     QColor color = QColor::fromRgb(frame.color);
@@ -51,9 +49,7 @@ void paintEsp(QPainter& painter, const QRectF& game, const EspFrame& frame, int 
 }
 
 std::vector<QRectF> paintHud(QPainter& painter, const QRectF& game, const HudFrame& frame, int textSize) {
-    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    font.setPixelSize(std::max(6, qRound(textSize * frame.scale)));
-    font.setBold(true);
+    QFont font = theme::font(std::max(6, qRound(textSize * frame.scale)), QFont::DemiBold);
     painter.setFont(font);
     QFontMetricsF metrics(font);
     double padding = font.pixelSize() / 3.0;
@@ -66,6 +62,13 @@ std::vector<QRectF> paintHud(QPainter& painter, const QRectF& game, const HudFra
             lines << QString::fromStdString(line);
             width = std::max(width, metrics.horizontalAdvance(lines.back()));
         }
+        if (element.byLength) {
+            std::ranges::stable_sort(lines, std::ranges::greater(), [&](const QString& line) {
+                return metrics.horizontalAdvance(line);
+            });
+        }
+        // The first entry stays closest to the screen edge
+        if (element.reversed) std::ranges::reverse(lines);
         QSizeF size(width + 2 * padding, lines.size() * metrics.lineSpacing() + 2 * padding);
         QRectF area(QPointF(game.left() + element.x * (game.width() - size.width()), game.top() + element.y * (game.height() - size.height())), size);
         areas.push_back(area);
