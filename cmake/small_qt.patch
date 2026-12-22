@@ -1,0 +1,39 @@
+--- a/src/widgets/styles/qstylesheetstyle.cpp
++++ b/src/widgets/styles/qstylesheetstyle.cpp
+@@ -4883,6 +4883,7 @@
+         // only indirectly through the background of the item. To get the
+         // same background for all parts drawn by QTreeView, we have to
+         // use the background rule for the item here.
++#if QT_CONFIG(itemviews)
+         if (const QStyleOptionViewItem *vopt = qstyleoption_cast<const QStyleOptionViewItem *>(opt)) {
+             // default handling for drawing empty space
+             if (vopt->viewItemPosition == QStyleOptionViewItem::Invalid)
+@@ -4906,6 +4907,7 @@
+                 pseudoElement = PseudoElement_ViewItem;
+             }
+         }
++#endif
+         break;
+     case PE_PanelItemViewItem:
+         pseudoElement = PseudoElement_ViewItem;
+--- a/src/widgets/widgets/qabstractbutton.cpp
++++ b/src/widgets/widgets/qabstractbutton.cpp
+@@ -17,6 +17,7 @@
+ #include "qpainter.h"
+ #include "qapplication.h"
+ #include "qstyle.h"
++#include "qstyleoption.h"
+ #if QT_CONFIG(accessibility)
+ #include "qaccessible.h"
+ #endif
+--- a/src/plugins/platforms/windows/qwindowswindow.cpp
++++ b/src/plugins/platforms/windows/qwindowswindow.cpp
+@@ -2541,7 +2541,7 @@
+ 
+ static inline bool isSoftwareGl()
+ {
+-#if QT_CONFIG(dynamicgl)
++#if QT_CONFIG(dynamicgl) && QT_CONFIG(opengl)
+     return QOpenGLStaticContext::opengl32.moduleIsNotOpengl32()
+         && QOpenGLContext::openGLModuleType() == QOpenGLContext::LibGL;
+ #else
