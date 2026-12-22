@@ -1,0 +1,106 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Fixed package date, so the Qt on the runner always matches QT_VERSION
+  ARCH_DATE: 2026/12/21
+  QT_VERSION: 6.12.1
+  QT_SHA256: cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53
+  LLVM_MINGW_VERSION: 20261215
+  LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install packages
+        run: |
+          echo "Server=https://archive.archlinux.org/repos/$ARCH_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          pacman -Syyuu --noconfirm --needed git cmake ninja qt6-base layer-shell-qt libxcb wayland
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          strip build/oncilla
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oncilla-linux
+          path: build/oncilla
+          if-no-files-found: error
+
+  windows:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install packages
+        run: |
+          echo "Server=https://archive.archlinux.org/repos/$ARCH_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          pacman -Syyuu --noconfirm --needed git cmake ninja qt6-base
+      - uses: actions/checkout@v7
+      - name: Set up llvm-mingw
+        run: |
+          name="llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64"
+          curl -fL --retry 3 -o /opt/llvm.tar.xz "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$name.tar.xz"
+          echo "$LLVM_MINGW_SHA256  /opt/llvm.tar.xz" | sha256sum -c
+          tar xf /opt/llvm.tar.xz -C /opt
+          echo "LLVM_MINGW=/opt/$name" >> "$GITHUB_ENV"
+          echo "ONCILLA_QT=/opt/qt-small" >> "$GITHUB_ENV"
+      - name: Restore the static Qt
+        id: qt
+        uses: actions/cache@v6
+        with:
+          path: /opt/qt-small
+          key: qt-small-${{ env.QT_VERSION }}-${{ env.LLVM_MINGW_VERSION }}-${{ hashFiles('cmake/build_small_qt.sh', 'cmake/small_qt.patch', 'cmake/llvm_mingw.cmake') }}
+      - name: Build the static Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          name="qtbase-everywhere-src-$QT_VERSION"
+          curl -fL --retry 3 -o /opt/qt.tar.xz "https://download.qt.io/archive/qt/${QT_VERSION%.*}/$QT_VERSION/submodules/$name.tar.xz"
+          echo "$QT_SHA256  /opt/qt.tar.xz" | sha256sum -c
+          tar xf /opt/qt.tar.xz -C /opt
+          JOBS=$(nproc) cmake/build_small_qt.sh "/opt/$name" cmake/llvm_mingw.cmake "$ONCILLA_QT"
+      - name: Build
+        run: |
+          cmake -S . -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/llvm_mingw.cmake" \
+            -DQT_HOST_PATH=/usr -DCMAKE_PREFIX_PATH="$ONCILLA_QT"
+          cmake --build build-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oncilla-windows
+          path: build-windows/oncilla.exe
+          if-no-files-found: error
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Replace the latest build
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest files/oncilla files/oncilla.exe --prerelease --target "$GITHUB_SHA" \
+            --title "Latest build" --notes "Automatic build of $GITHUB_SHA. On Linux, run \`chmod +x oncilla\` first."
