@@ -1,19 +1,82 @@
 # Oncilla
 
-External Minecraft client for Linux and Windows. Supports 1.7.10 and 1.8.9.
+External Minecraft client for **1.7.10** and **1.8.9**, on Windows and Linux.
 
-| Client | Names |
+Oncilla runs as its own program next to the game. It does not inject code and does not use JNI or JVMTI. It finds classes and fields by reading the JVM's own structure tables through [libmem](https://github.com/rdbo/libmem).
+
+![Oncilla settings window](docs/screenshot.png)
+
+> Most multiplayer servers forbid clients like this and may ban you. Use it only where it is allowed.
+
+## Download
+
+Get the newest build from the [latest pre-release](../../releases/tag/latest). It is built automatically from the main branch.
+
+| System | File | Needs |
+|---|---|---|
+| Windows 10 / 11 (64-bit) | `oncilla.exe` | Nothing else. The file is not signed, so Windows may show a warning |
+| Linux (x86_64) | `oncilla` | Qt 6 and layer-shell-qt from a current distribution, such as Arch |
+
+On Linux, make the file executable first: `chmod +x oncilla`
+
+## Usage
+
+1. Start Minecraft, then Oncilla, in any order.
+2. Wait until the bottom left shows the client and "Connected".
+3. Turn modules on with their switch, or click **No key** to set a toggle key.
+4. Close the window to detach. Oncilla then releases held buttons and restores the hotbar slot.
+
+With several games running, Oncilla asks which one to use. You can also start it once per game, or pick a game with `--pid <PID>`.
+
+Settings are not saved and reset on every start.
+
+## Modules
+
+| Module | What it does |
+|---|---|
+| AimAssist | Turns the view toward a nearby player until the crosshair is on the hitbox. Can stay on one target. Ignores walls, invisibility and teams |
+| LeftClicker, RightClicker | Click at a varying speed through normal button events |
+| MouseDelayFix | Hits land where you look, without the one-tick lag (1.8.9 only) |
+| NoClickDelay | Removes the attack delay after a missed swing (1.8.9 only) |
+| AutoTool | Selects the fastest hotbar tool for the block you mine. Ignores enchantments |
+| AntiBot | Keeps AimAssist and ESP from picking up fake players |
+| ESP | Boxes, names, distances and health of players, also through walls |
+| HUD | ArrayList, watermark, FPS and coordinates, with adjustable position, size and colors |
+
+## Supported clients
+
+| Client | Names used by the game |
 |---|---|
 | Vanilla, Badlion Client | Mojang obfuscated |
 | Forge | SRG |
 | Lunar Client, LabyMod, clients built with MCP | MCP |
 | OneClient 1.8.9 (Ornithe) | Calamus |
 
-The name tables are in `src/game/mapping.cpp`. Java 8 and later work, except with ZGC or Shenandoah. Clients that ship their own obfuscated names need an extra table.
+Java 8 and later work, except with ZGC or Shenandoah. Clients with their own obfuscated names need an extra table in `src/game/mapping.cpp`.
 
-Oncilla does not inject code into the game and does not use JNI or JVMTI. It reads the vmStructs tables of the JVM library through libmem to find classes and fields.
+## Permissions
 
-## Build
+**Windows:** none. If the game runs as administrator, Oncilla offers to restart as administrator too.
+
+**Linux:** if `kernel.yama.ptrace_scope` is 1 or higher, programs cannot read each other's memory. Oncilla then shows a button that grants the access. The same by hand:
+
+```sh
+sudo setcap cap_sys_ptrace+ep oncilla
+```
+
+A new download or build needs it again.
+
+## Overlay
+
+| Session | Notes |
+|---|---|
+| Windows | Exclusive full screen can cover it. Use windowed or borderless mode |
+| Wayland | KWin and wlroots-based compositors |
+| X11 | Needs a compositor |
+
+**Streamproof** hides the HUD and ESP from screenshots and recordings. It is on by default and needs Windows 10 version 2004 or newer, or KWin 6.8 or newer. On other systems the overlay stays hidden until you turn Streamproof off in the HUD settings.
+
+## Building
 
 ### Linux
 
@@ -27,67 +90,36 @@ cmake --build build
 
 ### Windows
 
-Builds a single `oncilla.exe` without extra DLLs. Requires CMake, Ninja, llvm-mingw (UCRT) and a static Qt 6.7 or newer. These steps cross-compile on Linux, where the installed Qt must have the same version as the static one. `<toolchain>` is `cmake/llvm_mingw.cmake`, which reads the llvm-mingw folder from `LLVM_MINGW` and the Qt folder from `ONCILLA_QT`.
-
-`cmake/build_small_qt.sh` builds a Qt with only the features Oncilla uses from the qtbase source (tested with 6.12.1). The exe is then about 11 MB. This is needed once:
+The exe is cross-compiled on Linux with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (UCRT) and a static Qt. The Qt installed on Linux must have the same version as the static one. The [workflow](.github/workflows/build.yml) shows the complete setup.
 
 ```sh
-cmake/build_small_qt.sh <qtbase source> <toolchain> <qt folder>
-```
+export LLVM_MINGW=<llvm-mingw folder>
+export ONCILLA_QT=<target folder for Qt>
 
-```sh
+# Once: builds Qt with only the features Oncilla uses (tested with 6.12.1)
+cmake/build_small_qt.sh <qtbase source> cmake/llvm_mingw.cmake "$ONCILLA_QT"
+
 cmake -S . -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_TOOLCHAIN_FILE=<toolchain> -DQT_HOST_PATH=/usr -DCMAKE_PREFIX_PATH=<qt folder>
+    -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/llvm_mingw.cmake" \
+    -DQT_HOST_PATH=/usr -DCMAKE_PREFIX_PATH="$ONCILLA_QT"
 cmake --build build-windows
 ```
 
-The prebuilt `qt6-static` package of MSYS2 (clang64) works too and does not have to be compiled, but the exe is about 29 MB. Pass its `qt6-static` folder as `CMAKE_PREFIX_PATH` and the clang64 `lib` folder as `ONCILLA_QT_LIBRARIES`. That folder needs the static libraries of brotli, bzip2, freetype, gettext-runtime, glib2, graphite2, harfbuzz, libb2, libiconv, libpng, openssl, pcre2 and zlib.
+<details>
+<summary>Using the prebuilt Qt of MSYS2 instead</summary>
 
-## Usage
+The `qt6-static` package (clang64) works without compiling Qt, but the exe grows from 11 to 29 MB. Set `ONCILLA_QT` to its `qt6-static` folder and add `-DONCILLA_QT_LIBRARIES=<clang64>/lib`. That folder needs the static libraries of brotli, bzip2, freetype, gettext-runtime, glib2, graphite2, harfbuzz, libb2, libiconv, libpng, openssl, pcre2 and zlib.
 
-With several games running, Oncilla asks which one to use. `--pid <PID>` skips the question. Oncilla can also be started several times, for example once per game.
+</details>
 
-Settings are not saved yet and reset on every start.
+## Source layout
 
-## Access
-
-Windows needs no setup. If the game runs as administrator, Oncilla offers to restart as administrator too.
-
-On Linux, if `kernel.yama.ptrace_scope` is 1 or higher, other processes cannot be read by default. Oncilla then asks for access on startup. Use its button or run the command below. Rebuilding removes the access.
-
-```sh
-sudo setcap cap_sys_ptrace+ep build/oncilla
-```
-
-## Modules
-
-| Module | Behavior |
+| Folder | Content |
 |---|---|
-| AimAssist | Turns the view toward a nearby player until the crosshair is on the hitbox, in whole mouse steps at the sensitivity of the game. Can stay on one target. Ignores walls, invisibility and teams |
-| LeftClicker, RightClicker | Sends button events to the game window, so the game and its mods see normal clicks |
-| MouseDelayFix | Keeps the head rotation used for hit detection equal to the view (1.8.9) |
-| NoClickDelay | Resets the attack delay after a missed swing (1.8.9) |
-| AutoTool | Selects the fastest hotbar tool for the block being mined, optionally only while sneaking. Ignores enchantments |
-| AntiBot | Hides players from AimAssist and ESP that are missing in the tab list or have an invalid name |
-| ESP | Boxes, names, distances and health of players, projected with the camera matrices of the game |
-| HUD | ArrayList, watermark, FPS and coordinates, with adjustable position, sorting, size and colors |
-
-## Overlay
-
-| Session | Method |
-|---|---|
-| Wayland (KWin, wlroots-based) | layer-shell |
-| X11 | Override-redirect window, needs a compositor |
-| Windows | Topmost window. Exclusive full screen can cover it |
-
-Streamproof (in the HUD settings, on by default) hides the whole overlay, including ESP, from screenshots and recordings. It needs KWin 6.8 or newer, or Windows 10 version 2004 or newer. Elsewhere the overlay stays hidden while it is on.
-
-## Structure
-
-- `src/core`: process memory and HotSpot parsing
-- `src/game`: client detection and field mapping
-- `src/module`: modules
-- `src/overlay`: game window tracking and overlay
-- `src/gui`: settings window
+| `src/core` | Process memory and HotSpot parsing |
+| `src/game` | Client detection and field mapping |
+| `src/module` | Modules |
+| `src/overlay` | Game window tracking and overlay |
+| `src/gui` | Settings window |
 
 Files ending in `_linux` and `_windows` hold the platform-specific parts.
