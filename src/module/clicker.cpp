@@ -26,17 +26,19 @@ std::string Clicker::info() const {
     return lower == upper ? lower : lower + "-" + upper;
 }
 
-// The speed drifts slowly, single clicks scatter around it, and now and then the finger hesitates
 double Clicker::nextGap() {
-    if (untilPause-- <= 0) {
-        // Longer than four game ticks, so the server sees the pause as well
+    if (button == MouseButton::Right && untilPause-- <= 0) {
         untilPause = std::uniform_int_distribution(7, 20)(random);
         return std::uniform_real_distribution(0.21, 0.3)(random);
     }
     const Setting& cps = setting("cps");
     pace = std::clamp(pace + std::normal_distribution(0.0, 0.15)(random), 0.0, 1.0);
     double speed = cps.value + (cps.upper - cps.value) * pace;
-    return std::max(std::lognormal_distribution(0.0, 0.16)(random) / speed, 0.03);
+    double gap = std::lognormal_distribution(0.0, 0.16)(random) / speed;
+    if (button == MouseButton::Left) {
+        return std::clamp(gap, 1.0 / cps.upper, 1.0 / cps.value);
+    }
+    return std::max(gap, 0.03);
 }
 
 void Clicker::send(Context& context, bool next) {
